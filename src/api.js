@@ -13,7 +13,16 @@ async function request(path, options = {}) {
 
 export const creerCompte = (body) =>
   request('/comptes', { method: 'POST', body: JSON.stringify(body) });
-export const listerComptes = () => request('/comptes');
+export const listerComptes = (banqueId) =>
+  request(banqueId ? `/comptes?banqueId=${banqueId}` : '/comptes');
+
+// ─── Banques ────────────────────────────────────────────────────────────────
+export const listerBanques = () => request('/banques');
+export const creerBanque = (body) =>
+  request('/banques', { method: 'POST', body: JSON.stringify(body) });
+export const consulterBanque = (id) => request(`/banques/${id}`);
+export const listerComptesDeLaBanque = (id) => request(`/banques/${id}/comptes`);
+export const supprimerBanque = (id) => request(`/banques/${id}`, { method: 'DELETE' });
 export const consulterCompte = (n) => request(`/comptes/${n}`);
 export const supprimerCompte = (n) => request(`/comptes/${n}`, { method: 'DELETE' });
 export const depot = (n, montant) =>

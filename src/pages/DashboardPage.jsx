@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import {
   listerComptes, creerCompte, supprimerCompte,
   depot, retrait, virement, historiqueTransactions,
+  listerBanques, creerBanque, supprimerBanque,
 } from '../api';
 import {
   Btn, Card, Spinner, Badge, Toast, Modal, Input, Divider,
@@ -19,6 +20,7 @@ const Icon = {
   Refresh: () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>,
   Logout:  () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>,
   History: () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>,
+  Bank:    () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 21h18"/><path d="M5 21V9l7-5 7 5v12"/><path d="M9 21v-6h6v6"/></svg>,
 };
 
 const fmt = (n) => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'XAF', maximumFractionDigits: 0 }).format(n);
@@ -27,18 +29,20 @@ const fmtDate = (iso) => new Date(iso).toLocaleString('fr-FR', { dateStyle: 'sho
 export default function DashboardPage() {
   const { user, deconnecter } = useAuth();
   const [comptes, setComptes] = useState([]);
+  const [banques, setBanques] = useState([]);
+  const [banqueFiltre, setBanqueFiltre] = useState(''); // '' = toutes les banques
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState(null);
-  const [modal, setModal] = useState(null); // 'creer' | 'depot' | 'retrait' | 'virement' | 'historique'
+  const [modal, setModal] = useState(null); // 'creer' | 'depot' | 'retrait' | 'virement' | 'historique' | 'banques'
   const [compteActif, setCompteActif] = useState(null);
   const [historique, setHistorique] = useState([]);
   const [histLoading, setHistLoading] = useState(false);
 
   const notify = (message, type = 'success') => setToast({ message, type });
 
-  const chargerComptes = useCallback(async () => {
+  const chargerComptes = useCallback(async (banqueId) => {
     try {
-      const data = await listerComptes();
+      const data = await listerComptes(banqueId || undefined);
       setComptes(data);
     } catch (e) {
       notify('Impossible de charger les comptes. L\'API est peut-être en veille (30s).', 'error');
@@ -47,7 +51,16 @@ export default function DashboardPage() {
     }
   }, []);
 
-  useEffect(() => { chargerComptes(); }, [chargerComptes]);
+  const chargerBanques = useCallback(async () => {
+    try {
+      const data = await listerBanques();
+      setBanques(data);
+    } catch (e) {
+      notify('Impossible de charger les banques.', 'error');
+    }
+  }, []);
+
+  useEffect(() => { chargerComptes(); chargerBanques(); }, [chargerComptes, chargerBanques]);
 
   async function ouvrirHistorique(compte) {
     setCompteActif(compte);
@@ -89,6 +102,12 @@ export default function DashboardPage() {
 
         <div style={styles.sideNav}>
           <div style={styles.sideNavItem}>📊 Vue d'ensemble</div>
+          <div
+            style={{ ...styles.sideNavItem, cursor: 'pointer' }}
+            onClick={() => setModal('banques')}
+          >
+            <Icon.Bank /> &nbsp;Banques ({banques.length})
+          </div>
         </div>
 
         <div style={{ marginTop: 'auto' }}>
@@ -128,9 +147,21 @@ export default function DashboardPage() {
         <div style={styles.section}>
           <div style={styles.sectionHeader}>
             <h2 style={styles.sectionTitle}>Mes comptes</h2>
-            <button onClick={chargerComptes} style={styles.iconBtn} title="Rafraîchir">
-              <Icon.Refresh />
-            </button>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <select
+                value={banqueFiltre}
+                onChange={(e) => { setBanqueFiltre(e.target.value); chargerComptes(e.target.value); }}
+                style={styles.filterSelect}
+              >
+                <option value="">Toutes les banques</option>
+                {banques.map((b) => (
+                  <option key={b.id} value={b.id}>{b.nom}</option>
+                ))}
+              </select>
+              <button onClick={() => chargerComptes(banqueFiltre)} style={styles.iconBtn} title="Rafraîchir">
+                <Icon.Refresh />
+              </button>
+            </div>
           </div>
 
           {loading ? (
@@ -172,9 +203,18 @@ export default function DashboardPage() {
       {/* ── MODALS ── */}
       {modal === 'creer' && (
         <CreerCompteModal
+          banques={banques}
           onClose={fermer}
-          onSuccess={() => { fermer(); notify('Compte créé avec succès !'); chargerComptes(); }}
+          onSuccess={() => { fermer(); notify('Compte créé avec succès !'); chargerComptes(banqueFiltre); }}
           onError={(m) => notify(m, 'error')}
+        />
+      )}
+      {modal === 'banques' && (
+        <BanquesModal
+          banques={banques}
+          onClose={fermer}
+          onChanged={chargerBanques}
+          notify={notify}
         />
       )}
       {modal === 'depot' && compteActif && (
@@ -245,6 +285,11 @@ function CompteCard({ compte, onDepot, onRetrait, onVirement, onHistorique, onSu
             {compte.nomTitulaire}
           </div>
           <div style={{ fontSize: 12, color: 'var(--c-muted)' }}>{compte.email}</div>
+          {compte.banque && (
+            <div style={{ fontSize: 12, color: 'var(--c-gold)', marginTop: 2 }}>
+              🏦 {compte.banque.nom}
+            </div>
+          )}
         </div>
         <button onClick={onSupprimer} style={styles.dangerIconBtn} title="Supprimer">
           <Icon.Trash />
@@ -280,13 +325,14 @@ function CompteCard({ compte, onDepot, onRetrait, onVirement, onHistorique, onSu
 }
 
 // ─── CreerCompteModal ─────────────────────────────────────────────────────────
-function CreerCompteModal({ onClose, onSuccess, onError }) {
-  const [form, setForm] = useState({ nomTitulaire: '', email: '' });
+function CreerCompteModal({ banques, onClose, onSuccess, onError }) {
+  const [form, setForm] = useState({ nomTitulaire: '', email: '', banqueId: '' });
   const [loading, setLoading] = useState(false);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   async function submit(e) {
     e.preventDefault();
+    if (!form.banqueId) { onError('Sélectionnez une banque'); return; }
     setLoading(true);
     try {
       await creerCompte(form);
@@ -301,17 +347,123 @@ function CreerCompteModal({ onClose, onSuccess, onError }) {
   return (
     <Modal title="Nouveau compte bancaire" onClose={onClose}>
       <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--c-muted)', letterSpacing: '0.04em' }}>
+            BANQUE
+          </label>
+          <select
+            value={form.banqueId}
+            onChange={set('banqueId')}
+            required
+            style={{
+              background: 'var(--c-surface2)', border: '1px solid var(--c-border)',
+              borderRadius: 'var(--r-sm)', color: 'var(--c-text)',
+              padding: '10px 14px', fontSize: 14, outline: 'none',
+            }}
+          >
+            <option value="">-- Sélectionner une banque --</option>
+            {banques.map((b) => (
+              <option key={b.id} value={b.id}>{b.nom} ({b.code})</option>
+            ))}
+          </select>
+          {banques.length === 0 && (
+            <p style={{ fontSize: 12, color: 'var(--c-red)' }}>
+              Créez d'abord une banque (menu "Banques" dans la barre latérale).
+            </p>
+          )}
+        </div>
         <Input label="Nom du titulaire" placeholder="Alice Dupont" value={form.nomTitulaire}
           onChange={set('nomTitulaire')} required />
         <Input label="Email du titulaire" type="email" placeholder="alice@exemple.com"
           value={form.email} onChange={set('email')} required />
         <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
           <Btn variant="ghost" onClick={onClose} style={{ flex: 1 }}>Annuler</Btn>
-          <Btn type="submit" disabled={loading} style={{ flex: 1 }}>
+          <Btn type="submit" disabled={loading || banques.length === 0} style={{ flex: 1 }}>
             {loading ? <Spinner size={15} /> : 'Créer le compte'}
           </Btn>
         </div>
       </form>
+    </Modal>
+  );
+}
+
+// ─── BanquesModal ─────────────────────────────────────────────────────────────
+function BanquesModal({ banques, onClose, onChanged, notify }) {
+  const [form, setForm] = useState({ nom: '', adresse: '' });
+  const [loading, setLoading] = useState(false);
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  async function submit(e) {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      await creerBanque(form);
+      setForm({ nom: '', adresse: '' });
+      notify('Banque créée avec succès');
+      onChanged();
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleSupprimer(b) {
+    if (!confirm(`Supprimer la banque "${b.nom}" ?`)) return;
+    try {
+      await supprimerBanque(b.id);
+      notify('Banque supprimée');
+      onChanged();
+    } catch (err) {
+      notify(err.message, 'error');
+    }
+  }
+
+  return (
+    <Modal title="Gestion des banques" onClose={onClose}>
+      <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 14, marginBottom: 22 }}>
+        <Input label="Nom de la banque" placeholder="Ex: Banque Centrale du Cameroun"
+          value={form.nom} onChange={set('nom')} required />
+        <Input label="Adresse (optionnel)" placeholder="Ex: Yaoundé, Cameroun"
+          value={form.adresse} onChange={set('adresse')} />
+        <Btn type="submit" disabled={loading} style={{ width: '100%' }}>
+          {loading ? <Spinner size={15} /> : 'Ajouter la banque'}
+        </Btn>
+      </form>
+
+      <Divider label={`${banques.length} banque${banques.length !== 1 ? 's' : ''}`} />
+
+      <div style={{ maxHeight: 260, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10, marginTop: 14 }}>
+        {banques.length === 0 ? (
+          <p style={{ color: 'var(--c-muted)', textAlign: 'center', padding: 16 }}>
+            Aucune banque pour l'instant.
+          </p>
+        ) : (
+          banques.map((b) => (
+            <div key={b.id} style={{
+              background: 'var(--c-surface2)', borderRadius: 'var(--r-sm)',
+              padding: '10px 14px', display: 'flex',
+              justifyContent: 'space-between', alignItems: 'center',
+            }}>
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 14 }}>{b.nom}</div>
+                <div style={{ fontSize: 12, color: 'var(--c-muted)' }}>{b.code}{b.adresse ? ` · ${b.adresse}` : ''}</div>
+              </div>
+              <button
+                onClick={() => handleSupprimer(b)}
+                style={{ background: 'none', border: 'none', color: 'var(--c-red)', cursor: 'pointer', padding: 6 }}
+                title="Supprimer"
+              >
+                ×
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+
+      <div style={{ marginTop: 20 }}>
+        <Btn variant="ghost" onClick={onClose} style={{ width: '100%' }}>Fermer</Btn>
+      </div>
     </Modal>
   );
 }
@@ -552,6 +704,11 @@ const styles = {
     gap: 16,
   },
   emptyCard: { padding: '32px 24px' },
+  filterSelect: {
+    background: 'var(--c-surface2)', border: '1px solid var(--c-border)',
+    borderRadius: 'var(--r-sm)', color: 'var(--c-text)',
+    padding: '6px 10px', fontSize: 13, outline: 'none',
+  },
   center: { display: 'flex', justifyContent: 'center', padding: 48 },
   iconBtn: {
     background: 'none', border: '1px solid var(--c-border)',
